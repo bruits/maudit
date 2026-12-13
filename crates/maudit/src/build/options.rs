@@ -1,7 +1,7 @@
 use std::{env, path::PathBuf};
 
 use crate::{
-    assets::{IntermediateUrlFormat, RouteAssetsOptions},
+    assets::{DEFAULT_HASH_LENGTH, IntermediateUrlFormat, RouteAssetsOptions},
     is_dev,
     sitemap::SitemapOptions,
 };
@@ -191,6 +191,7 @@ impl BuildOptions {
             assets_dir: self.assets.assets_dir.clone(),
             output_assets_dir: self.output_dir.join(&self.assets.assets_dir),
             hashing_strategy: self.assets.hashing_strategy,
+            hash_length: self.assets.hash_length,
             output_dir: self.output_dir.clone(),
             intermediate_url_format: IntermediateUrlFormat::SourceHash,
         }
@@ -214,6 +215,12 @@ pub struct AssetsOptions {
     ///
     /// Defaults to [`AssetHashingStrategy::Precise`] in production builds, and [`AssetHashingStrategy::FastImprecise`] in development builds. Note that this means that the cache isn't shared between dev and prod builds by default, if you have a lot of assets you may want to set this to the same value in both environments.
     pub hashing_strategy: AssetHashingStrategy,
+
+    /// Number of characters of an asset's hash to include in its filename, between 1 and 16. Values outside that range are clamped.
+    /// Defaults to `8`.
+    ///
+    /// Two different assets with the same file name and extension only differ by their hash, so a site with many files sharing a name (for example, a `cover.png` in every content entry) may want to increase this to avoid collisions. Maudit will fail the build if two images would end up with the same filename.
+    pub hash_length: usize,
 }
 
 #[derive(PartialEq, Eq, Clone, Copy)]
@@ -234,6 +241,7 @@ impl Default for AssetsOptions {
             } else {
                 AssetHashingStrategy::Precise
             },
+            hash_length: DEFAULT_HASH_LENGTH,
         }
     }
 }

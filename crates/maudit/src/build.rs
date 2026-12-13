@@ -382,6 +382,7 @@ pub async fn build(
                     asset_type: HashAssetType::Script,
                     hashing_strategy: &options.assets.hashing_strategy,
                 }),
+                options.assets.hash_length,
             )?,
             &route_assets_options,
         );
@@ -1197,11 +1198,15 @@ pub async fn build(
                     tailwind_output.as_deref(),
                     should_minify,
                     &route_assets_options.output_assets_dir,
+                    route_assets_options.hash_length,
                 )?;
 
                 // Hash the bundled bytes, not the source. Picks up Tailwind scans,
                 // @imports, url() rewrites that the source file's hash misses.
-                let output_hash = hash_asset_bytes(css_output.code.as_bytes());
+                let output_hash = hash_asset_bytes(
+                    css_output.code.as_bytes(),
+                    route_assets_options.hash_length,
+                );
                 let stem = bare_script_chunk_name(style.path());
                 let filename = format!("{}-{}.css", stem, output_hash);
                 let final_path = route_assets_options.output_assets_dir.join(&filename);
@@ -1691,11 +1696,11 @@ fn copy_recursively(
 /// Rapidhash hex digest of bundled asset bytes. Used to content-hash the
 /// CSS output so Tailwind/lightningcss-induced byte changes show up in the
 /// filename — matches the format `calculate_hash` produces for source files.
-fn hash_asset_bytes(bytes: &[u8]) -> String {
+fn hash_asset_bytes(bytes: &[u8], hash_length: usize) -> String {
     use std::hash::{Hash, Hasher};
     let mut hasher = rapidhash::fast::RapidHasher::default();
     bytes.hash(&mut hasher);
-    format_asset_hash(hasher.finish())
+    format_asset_hash(hasher.finish(), hash_length)
 }
 
 /// `/_maudit/foo-abc.js` + `<output_dir>` → `<output_dir>/_maudit/foo-abc.js`.

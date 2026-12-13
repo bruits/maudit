@@ -35,21 +35,19 @@ pub struct AssetHashKey {
 }
 
 impl AssetHashKey {
-    fn new(path: &Path, config: Option<&HashConfig>) -> Self {
-        let options_hash = match config {
-            Some(cfg) => {
-                let mut hasher = RapidHasher::default();
-                std::mem::discriminant(&cfg.asset_type).hash(&mut hasher);
-                std::mem::discriminant(cfg.hashing_strategy).hash(&mut hasher);
-                match &cfg.asset_type {
-                    HashAssetType::Image(opts) => opts.hash(&mut hasher),
-                    HashAssetType::Style(opts) => opts.hash(&mut hasher),
-                    HashAssetType::Script => {}
-                }
-                hasher.finish()
+    fn new(path: &Path, config: Option<&HashConfig>, hash_length: usize) -> Self {
+        let mut hasher = RapidHasher::default();
+        hash_length.hash(&mut hasher);
+        if let Some(cfg) = config {
+            std::mem::discriminant(&cfg.asset_type).hash(&mut hasher);
+            std::mem::discriminant(cfg.hashing_strategy).hash(&mut hasher);
+            match &cfg.asset_type {
+                HashAssetType::Image(opts) => opts.hash(&mut hasher),
+                HashAssetType::Style(opts) => opts.hash(&mut hasher),
+                HashAssetType::Script => {}
             }
-            None => 0,
-        };
+        }
+        let options_hash = hasher.finish();
         Self {
             path: path.to_path_buf(),
             options_hash,
@@ -90,6 +88,7 @@ pub struct RouteAssetsOptions {
     pub assets_dir: PathBuf,
     pub output_assets_dir: PathBuf,
     pub hashing_strategy: AssetHashingStrategy,
+    pub hash_length: usize,
     /// Must match what `url_to_disk_path` produces for the placeholder URL.
     pub(crate) output_dir: PathBuf,
     pub(crate) intermediate_url_format: IntermediateUrlFormat,
@@ -117,6 +116,7 @@ impl Default for RouteAssetsOptions {
             assets_dir: default_build_options.assets.assets_dir,
             output_assets_dir: page_assets_options.assets_dir,
             hashing_strategy: page_assets_options.hashing_strategy,
+            hash_length: page_assets_options.hash_length,
             output_dir: default_build_options.output_dir,
             intermediate_url_format: IntermediateUrlFormat::default(),
         }
@@ -161,7 +161,7 @@ impl RouteAssets {
 
     /// Compute or look up a cached asset hash.
     fn cached_hash(&self, path: &Path, config: Option<&HashConfig>) -> Result<String, AssetError> {
-        let key = AssetHashKey::new(path, config);
+        let key = AssetHashKey::new(path, config, self.options.hash_length);
 
         if let Some(cache) = &self.hash_cache
             && let Some(hash) = cache.borrow().get(&key)
@@ -169,7 +169,7 @@ impl RouteAssets {
             return Ok(hash.clone());
         }
 
-        let hash = calculate_hash(path, config)?;
+        let hash = calculate_hash(path, config, self.options.hash_length)?;
 
         if let Some(cache) = &self.hash_cache {
             cache.borrow_mut().insert(key, hash.clone());
@@ -576,7 +576,11 @@ fn make_final_path(output_assets_dir: &Path, file_name: &Path) -> PathBuf {
     output_assets_dir.join(file_name)
 }
 
-pub fn calculate_hash(path: &Path, options: Option<&HashConfig>) -> Result<String, AssetError> {
+pub fn calculate_hash(
+    path: &Path,
+    options: Option<&HashConfig>,
+    hash_length: usize,
+) -> Result<String, AssetError> {
     let start_time = Instant::now();
     let content = if options
         .is_some_and(|cfg| *cfg.hashing_strategy == AssetHashingStrategy::FastImprecise)
@@ -653,14 +657,14 @@ pub fn calculate_hash(path: &Path, options: Option<&HashConfig>) -> Result<Strin
     );
 
     // TODO: This works, but perhaps we can generate prettier hashes, see https://github.com/rolldown/rolldown/blob/abf62c45d7a69b42dab4bff92095e320b418e9b8/crates/rolldown_utils/src/xxhash.rs
-    Ok(format_asset_hash(hash))
+    Ok(format_asset_hash(hash, hash_length))
 }
 
-const ASSET_HASH_LENGTH: usize = 8;
+pub(crate) const DEFAULT_HASH_LENGTH: usize = 8;
 
-pub(crate) fn format_asset_hash(hash: u64) -> String {
+pub(crate) fn format_asset_hash(hash: u64, hash_length: usize) -> String {
     let hex = format!("{:016x}", hash);
-    hex[..ASSET_HASH_LENGTH].to_string()
+    hex[..hash_length.clamp(1, hex.len())].to_string()
 }
 
 pub(crate) fn check_image_filename_collisions<'a>(
@@ -687,8 +691,8 @@ mod tests {
     use crate::{
         AssetHashingStrategy,
         assets::{
-            Asset, ImageFormat, ImageOptions, RouteAssets, RouteAssetsOptions, StyleOptions,
-            check_image_filename_collisions, make_filename,
+            Asset, AssetHashCache, ImageFormat, ImageOptions, RouteAssets, RouteAssetsOptions,
+            StyleOptions, check_image_filename_collisions, make_filename,
         },
         errors::AssetError,
     };
@@ -1034,6 +1038,67 @@ mod tests {
         ]);
 
         assert!(result.is_ok());
+    }
+
+    fn script_hash_with_length(
+        hash_length: usize,
+        hash_cache: Option<AssetHashCache>,
+        script_path: &Path,
+    ) -> String {
+        let mut page_assets = RouteAssets::new(
+            &RouteAssetsOptions {
+                hash_length,
+                ..Default::default()
+            },
+            None,
+            hash_cache,
+        );
+        let script = page_assets.add_script(script_path).unwrap();
+        assert!(script.url().contains(&script.hash));
+        script.hash
+    }
+
+    #[test]
+    fn test_hash_length_defaults_to_eight() {
+        let temp_dir = setup_temp_dir();
+        let mut page_assets = RouteAssets::default();
+
+        let script = page_assets
+            .add_script(temp_dir.path().join("script.js"))
+            .unwrap();
+
+        assert_eq!(script.hash.len(), 8);
+    }
+
+    #[test]
+    fn test_hash_length_is_configurable() {
+        let temp_dir = setup_temp_dir();
+        let script_path = temp_dir.path().join("script.js");
+
+        assert_eq!(script_hash_with_length(12, None, &script_path).len(), 12);
+    }
+
+    #[test]
+    fn test_hash_length_is_clamped() {
+        let temp_dir = setup_temp_dir();
+        let script_path = temp_dir.path().join("script.js");
+
+        assert_eq!(script_hash_with_length(0, None, &script_path).len(), 1);
+        assert_eq!(script_hash_with_length(64, None, &script_path).len(), 16);
+    }
+
+    #[test]
+    fn test_hash_cache_respects_hash_length() {
+        let temp_dir = setup_temp_dir();
+        let script_path = temp_dir.path().join("script.js");
+        let hash_cache = AssetHashCache::default();
+
+        let short = script_hash_with_length(6, Some(hash_cache.clone()), &script_path);
+        let long = script_hash_with_length(12, Some(hash_cache), &script_path);
+
+        assert_eq!(short.len(), 6);
+        assert_eq!(long.len(), 12);
+        assert!(long.starts_with(&short));
     }
 
     #[test]
