@@ -23,7 +23,8 @@ env:
 jobs:
   benchmarks:
     name: Run benchmarks
-    runs-on: ubuntu-latest
+    # The CodSpeed runner rejects Ubuntu 26.04 as unsupported.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
