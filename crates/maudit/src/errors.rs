@@ -66,6 +66,14 @@ pub enum AssetError {
         #[source]
         source: image::ImageError,
     },
+    #[error(
+        "Images {first} and {second} would both be written to {filename}, rename one of them or increase `AssetsOptions::hash_length`"
+    )]
+    ImageFilenameCollision {
+        filename: PathBuf,
+        first: PathBuf,
+        second: PathBuf,
+    },
 }
 
 #[derive(Error, Debug)]

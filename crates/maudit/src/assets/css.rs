@@ -20,7 +20,7 @@ pub struct BundleCssOutput {
     /// The final CSS code (bundled, url-rewritten, optionally minified).
     pub code: String,
     /// Fingerprinted filenames of assets copied to the output directory
-    /// (e.g. `charter_regular.a1b2c.woff2`). Used for stale file cleanup.
+    /// (e.g. `charter_regular.a1b2c3d4.woff2`). Used for stale file cleanup.
     pub copied_asset_filenames: Vec<String>,
     /// Canonical paths of source files referenced via `url()` in the CSS.
     /// Used to detect when referenced assets change between builds.
@@ -71,7 +71,7 @@ impl SourceProvider for RecordingFileProvider {
 /// Visitor that rewrites relative `url()` references in CSS.
 ///
 /// For each relative URL, the referenced file is copied to `output_dir`
-/// with a fingerprinted filename (e.g. `charter_regular.a1b2c.woff2`)
+/// with a fingerprinted filename (e.g. `charter_regular.a1b2c3d4.woff2`)
 /// and the URL is rewritten to point to the copy.
 struct AssetUrlVisitor {
     /// Directory containing the source CSS file (for resolving relative URLs)
@@ -85,6 +85,7 @@ struct AssetUrlVisitor {
     /// Errors encountered during visitation (collected because the Visitor trait
     /// uses `Infallible` as its error type).
     errors: Vec<AssetError>,
+    hash_length: usize,
 }
 
 impl<'i> Visitor<'i> for AssetUrlVisitor {
@@ -113,7 +114,7 @@ impl<'i> Visitor<'i> for AssetUrlVisitor {
             && source_path.is_file()
         {
             // Hash the file contents for fingerprinting
-            let hash = match calculate_hash(&source_path, None) {
+            let hash = match calculate_hash(&source_path, None, self.hash_length) {
                 Ok(h) => h,
                 Err(e) => {
                     self.errors.push(e);
@@ -160,6 +161,7 @@ pub fn bundle_css(
     source_css: Option<&str>,
     minify: bool,
     output_dir: &Path,
+    hash_length: usize,
 ) -> Result<BundleCssOutput, Box<dyn std::error::Error>> {
     let source_dir = entry
         .parent()
@@ -172,6 +174,7 @@ pub fn bundle_css(
         copied_filenames: Vec::new(),
         source_deps: Vec::new(),
         errors: Vec::new(),
+        hash_length,
     };
 
     let mut import_dependencies = Vec::new();
@@ -242,6 +245,7 @@ pub fn bundle_css(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::assets::DEFAULT_HASH_LENGTH;
     use std::fs;
 
     fn setup_css_dir() -> tempfile::TempDir {
@@ -281,6 +285,7 @@ mod tests {
             None,
             false,
             output_dir.path(),
+            DEFAULT_HASH_LENGTH,
         )
         .unwrap();
 
@@ -294,8 +299,14 @@ mod tests {
         let dir = setup_css_dir();
         let output_dir = tempfile::tempdir().unwrap();
 
-        let result =
-            bundle_css(&dir.path().join("main.css"), None, false, output_dir.path()).unwrap();
+        let result = bundle_css(
+            &dir.path().join("main.css"),
+            None,
+            false,
+            output_dir.path(),
+            DEFAULT_HASH_LENGTH,
+        )
+        .unwrap();
 
         // The bundled output should contain both the partial and the main styles
         assert!(
@@ -315,6 +326,7 @@ mod tests {
             None,
             false,
             output_dir.path(),
+            DEFAULT_HASH_LENGTH,
         )
         .unwrap();
 
@@ -347,11 +359,18 @@ mod tests {
             None,
             false,
             output_dir.path(),
+            DEFAULT_HASH_LENGTH,
         )
         .unwrap();
 
-        let minified =
-            bundle_css(&dir.path().join("style.css"), None, true, output_dir.path()).unwrap();
+        let minified = bundle_css(
+            &dir.path().join("style.css"),
+            None,
+            true,
+            output_dir.path(),
+            DEFAULT_HASH_LENGTH,
+        )
+        .unwrap();
 
         assert!(
             minified.code.len() <= not_minified.code.len(),
@@ -374,6 +393,7 @@ mod tests {
             Some(tailwind_css),
             false,
             output_dir.path(),
+            DEFAULT_HASH_LENGTH,
         )
         .unwrap();
 
@@ -405,6 +425,7 @@ mod tests {
             None,
             false,
             output_dir.path(),
+            DEFAULT_HASH_LENGTH,
         )
         .unwrap();
 
@@ -415,6 +436,7 @@ mod tests {
             None,
             false,
             output_dir.path(),
+            DEFAULT_HASH_LENGTH,
         )
         .unwrap();
 
@@ -445,6 +467,7 @@ mod tests {
             Some(css),
             false,
             output_dir.path(),
+            DEFAULT_HASH_LENGTH,
         )
         .unwrap();
 
