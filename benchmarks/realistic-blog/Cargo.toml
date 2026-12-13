@@ -11,7 +11,7 @@ serde = { version = "1.0.228" }
 chrono = { version = "0.4.43", features = ["serde"] }
 
 [dev-dependencies]
-divan = { version = "3.0.5", package = "codspeed-divan-compat" }
+divan = { version = "6.1.0", package = "codspeed-divan-compat" }
 
 [[bench]]
 name = "build"

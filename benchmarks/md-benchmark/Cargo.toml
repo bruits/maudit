@@ -8,7 +8,7 @@ publish = false
 maudit = { workspace = true }
 
 [dev-dependencies]
-divan = { version = "3.0.5", package = "codspeed-divan-compat" }
+divan = { version = "6.1.0", package = "codspeed-divan-compat" }
 
 [[bench]]
 name = "build"
