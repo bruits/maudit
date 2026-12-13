@@ -620,14 +620,18 @@ pub fn calculate_hash(path: &Path, options: Option<&HashConfig>) -> Result<Strin
 
     if let Some(options) = options {
         match options.asset_type {
+            // Tag each option so `width: 100` and `height: 100` don't hash the same bytes.
             HashAssetType::Image(opts) => {
                 if let Some(width) = opts.width {
+                    buf.push(b'w');
                     buf.extend_from_slice(&width.to_le_bytes());
                 }
                 if let Some(height) = opts.height {
+                    buf.push(b'h');
                     buf.extend_from_slice(&height.to_le_bytes());
                 }
                 if let Some(format) = &opts.format {
+                    buf.push(b'f');
                     buf.extend_from_slice(&format.to_hash_value().to_le_bytes());
                 }
             }
@@ -649,20 +653,44 @@ pub fn calculate_hash(path: &Path, options: Option<&HashConfig>) -> Result<Strin
     );
 
     // TODO: This works, but perhaps we can generate prettier hashes, see https://github.com/rolldown/rolldown/blob/abf62c45d7a69b42dab4bff92095e320b418e9b8/crates/rolldown_utils/src/xxhash.rs
+    Ok(format_asset_hash(hash))
+}
+
+const ASSET_HASH_LENGTH: usize = 8;
+
+pub(crate) fn format_asset_hash(hash: u64) -> String {
     let hex = format!("{:016x}", hash);
-    Ok(hex[..5].to_string())
+    hex[..ASSET_HASH_LENGTH].to_string()
+}
+
+pub(crate) fn check_image_filename_collisions<'a>(
+    images: impl IntoIterator<Item = (&'a Path, &'a Path)>,
+) -> Result<(), AssetError> {
+    let mut source_by_filename: FxHashMap<&Path, &Path> = FxHashMap::default();
+    for (source, filename) in images {
+        let first_source = *source_by_filename.entry(filename).or_insert(source);
+        if first_source != source {
+            return Err(AssetError::ImageFilenameCollision {
+                filename: filename.to_path_buf(),
+                first: first_source.to_path_buf(),
+                second: source.to_path_buf(),
+            });
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use crate::{
         AssetHashingStrategy,
         assets::{
             Asset, ImageFormat, ImageOptions, RouteAssets, RouteAssetsOptions, StyleOptions,
-            make_filename,
+            check_image_filename_collisions, make_filename,
         },
+        errors::AssetError,
     };
 
     fn setup_temp_dir() -> tempfile::TempDir {
@@ -941,6 +969,71 @@ mod tests {
             image1.hash, image2.hash,
             "Same options should produce same hash"
         );
+    }
+
+    #[test]
+    fn test_image_hash_width_differs_from_height() {
+        let temp_dir = setup_temp_dir();
+        let image_path = temp_dir.path().join("image.png");
+
+        let img = image::ImageBuffer::<image::Rgba<u8>, _>::from_fn(1, 1, |_x, _y| {
+            image::Rgba([255, 0, 0, 255])
+        });
+        img.save(&image_path).unwrap();
+
+        let mut page_assets = RouteAssets::new(
+            &RouteAssetsOptions {
+                hashing_strategy: AssetHashingStrategy::Precise,
+                ..Default::default()
+            },
+            None,
+            None,
+        );
+
+        let image_width = page_assets
+            .add_image_with_options(
+                &image_path,
+                ImageOptions {
+                    width: Some(100),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let image_height = page_assets
+            .add_image_with_options(
+                &image_path,
+                ImageOptions {
+                    height: Some(100),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        assert_ne!(image_width.hash, image_height.hash);
+    }
+
+    #[test]
+    fn test_image_filename_collision_between_different_sources() {
+        let result = check_image_filename_collisions([
+            (Path::new("/a/cover.png"), Path::new("cover.1234abcd.avif")),
+            (Path::new("/b/cover.png"), Path::new("cover.1234abcd.avif")),
+        ]);
+
+        assert!(matches!(
+            result,
+            Err(AssetError::ImageFilenameCollision { .. })
+        ));
+    }
+
+    #[test]
+    fn test_image_filename_shared_by_same_source() {
+        let result = check_image_filename_collisions([
+            (Path::new("/a/cover.png"), Path::new("cover.1234abcd.avif")),
+            (Path::new("/a/cover.png"), Path::new("cover.1234abcd.avif")),
+            (Path::new("/b/cover.png"), Path::new("cover.5678ef90.avif")),
+        ]);
+
+        assert!(result.is_ok());
     }
 
     #[test]

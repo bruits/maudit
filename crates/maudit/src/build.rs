@@ -14,7 +14,8 @@ use crate::{
     BuildOptions, BuildOutput,
     assets::{
         self, HashAssetType, HashConfig, PrefetchPlugin, RouteAssets, Script, Style, StyleOptions,
-        calculate_hash, image_cache::ImageCache, make_final_url, prefetch,
+        calculate_hash, check_image_filename_collisions, format_asset_hash,
+        image_cache::ImageCache, make_final_url, prefetch,
     },
     build::{images::process_image, options::PrefetchStrategy},
     content::ContentSources,
@@ -995,6 +996,23 @@ pub async fn build(
         info!(target: "pages", "{}", format!("generated {} pages in {}", page_count, format_elapsed_time(pages_start.elapsed(), &section_format_options)).bold());
     }
 
+    // Cached pages' images aren't in `build_pages_images`, so check against the full cache when there is one.
+    if let Some(ref cache) = new_cache {
+        check_image_filename_collisions(
+            cache
+                .pages
+                .values()
+                .flat_map(|page| &page.images)
+                .map(|image| (image.path.as_path(), image.filename.as_path())),
+        )?;
+    } else {
+        check_image_filename_collisions(
+            build_pages_images
+                .iter()
+                .map(|image| (image.path().as_path(), image.filename().as_path())),
+        )?;
+    }
+
     // Populate asset_file_hashes in the new cache from all pages (cached + rendered).
     // Carry forward fingerprints from the previous cache to avoid re-reading unchanged files.
     if let Some(ref mut cache) = new_cache {
@@ -1670,15 +1688,14 @@ fn copy_recursively(
     Ok(())
 }
 
-/// 5-char rapidhash hex digest of bundled asset bytes. Used to content-hash the
+/// Rapidhash hex digest of bundled asset bytes. Used to content-hash the
 /// CSS output so Tailwind/lightningcss-induced byte changes show up in the
 /// filename — matches the format `calculate_hash` produces for source files.
 fn hash_asset_bytes(bytes: &[u8]) -> String {
     use std::hash::{Hash, Hasher};
     let mut hasher = rapidhash::fast::RapidHasher::default();
     bytes.hash(&mut hasher);
-    let hex = format!("{:016x}", hasher.finish());
-    hex[..5].to_string()
+    format_asset_hash(hasher.finish())
 }
 
 /// `/_maudit/foo-abc.js` + `<output_dir>` → `<output_dir>/_maudit/foo-abc.js`.
