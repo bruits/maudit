@@ -1,5 +1,11 @@
 # oubli
 
+## 0.1.22 — 2026-12-13
+
+### Patch changes
+
+- Updated dependencies: maudit (Cargo)@0.13.0
+
 ## 0.1.21 — 2026-10-27
 
 ### Patch changes

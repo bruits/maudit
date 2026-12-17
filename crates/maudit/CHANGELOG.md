@@ -1,5 +1,16 @@
 # maudit
 
+## 0.13.0 — 2026-12-13
+
+### Minor changes
+
+- [d2407b7](https://github.com/bruits/maudit/commit/d2407b772332d99f0a65badc7432b9bc91361784) Added `AssetsOptions::hash_length` to set how many characters of the hash appear in asset filenames (8 by default), for sites with many assets sharing the same file name. — Thanks @Princesseuh!
+
+### Patch changes
+
+- [d2407b7](https://github.com/bruits/maudit/commit/d2407b772332d99f0a65badc7432b9bc91361784) Fixed different images sometimes getting the same output filename, which made one image show up in place of another. — Thanks @Princesseuh!
+- [d2407b7](https://github.com/bruits/maudit/commit/d2407b772332d99f0a65badc7432b9bc91361784) Updated Rolldown to 1.5.0, which raises the minimum supported Rust version to 1.98. — Thanks @Princesseuh!
+
 ## 0.12.2 — 2026-10-27
 
 ### Patch changes

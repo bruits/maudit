@@ -2438,7 +2438,7 @@ dependencies = [
 
 [[package]]
 name = "maudit"
-version = "0.12.2"
+version = "0.13.0"
 dependencies = [
  "aho-corasick",
  "base64 0.22.1",
@@ -2933,7 +2933,7 @@ dependencies = [
 
 [[package]]
 name = "oubli"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "maud",
  "maudit",
